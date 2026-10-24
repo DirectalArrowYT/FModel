@@ -34,11 +34,14 @@ namespace FModel.Cli;
 //     --props: FModel "Save Properties" JSON for every package, and follow references from it
 //              (particle systems -> materials/static meshes, materials -> parents/textures)
 //   fmcli <game> raw <glob> [-o dir]           (uasset/uexp/ubulk bytes as stored)
+//   fmcli <game> loc <regex> [--lang en]       (localized strings: namespace, key, text)
+//   fmcli <game> audio <cue sheet glob> [-o dir] [--hca-key 0x..]  (CRI ADX2 -> WAV + <sheet>.manifest.json)
 // <game> is a key in games.json, or "custom" with --dir/--aes/--ver.
 public static class Program
 {
     private static readonly Dictionary<string, string?> Opts = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<string> Args = [];
+    private static string? GameDir;
 
     public static async Task<int> Main(string[] argv)
     {
@@ -68,6 +71,9 @@ public static class Program
             "json" => Json(provider, glob, Opts.ContainsKey("o") ? outDir : null),
             "export" => await Export(provider, glob, outDir),
             "raw" => Raw(provider, glob, outDir),
+            "loc" => Loc(provider, glob),
+            "audio" => Audio.Export(provider, Match(provider, glob, true), outDir, GameDir!,
+                Convert.ToUInt64(Opts.GetValueOrDefault("hca-key") ?? "0", 16)),
             _ => Fail($"unknown command '{Args[1]}'")
         };
     }
@@ -101,6 +107,7 @@ public static class Program
 
         string? Get(string key) => Opts.GetValueOrDefault(key) ?? cfg?[key]?.Value<string>();
         var dir = Get("dir") ?? throw new ArgumentException("--dir required");
+        GameDir = dir;
         var version = Enum.Parse<EGame>(Get("ver") ?? Get("version") ?? "GAME_UE5_LATEST", true);
 
         var provider = new DefaultFileProvider(dir, SearchOption.AllDirectories, true, new VersionContainer(version));
@@ -125,7 +132,9 @@ public static class Program
         }
         provider.PostMount();
         provider.LoadVirtualPaths();
-        provider.LoadLocalization(ELanguage.English);
+        var lang = Opts.GetValueOrDefault("lang") ?? "en";
+        provider.ChangeCulture(lang);
+        if (provider.Internationalization.Count == 0 && !lang.Contains('-')) provider.ChangeCulture(lang + "-US"); // All's Justice ships en-US
         return provider;
     }
 
@@ -216,6 +225,16 @@ public static class Program
             if (dot > path.LastIndexOf('/')) path = path[..dot];
             if (provider.TryGetGameFile(provider.FixPath(path), out var file)) yield return file;
         }
+    }
+
+    private static int Loc(DefaultFileProvider provider, string pattern)
+    {
+        var rx = new Regex(pattern == "**" ? "." : pattern, RegexOptions.IgnoreCase);
+        foreach (var (ns, entries) in provider.Internationalization)
+            foreach (var (key, text) in entries)
+                if (rx.IsMatch(key) || rx.IsMatch(text) || rx.IsMatch(ns))
+                    Console.WriteLine($"{ns}\t{key}\t{text.ReplaceLineEndings(" ")}");
+        return 0;
     }
 
     private static int Raw(DefaultFileProvider provider, string glob, string outDir)
