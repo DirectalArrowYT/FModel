@@ -30,6 +30,7 @@ namespace FModel.Cli;
 //   fmcli <game> ls [glob] [--limit N]
 //   fmcli <game> json <glob> [-o dir]          (stdout when one asset and no -o)
 //   fmcli <game> export <glob> [-o dir] [--mesh gltf|psk|ueformat|usd] [--tex png|tga|jpeg|webp] [--no-json] [--props]
+//   reader flags: --no-shadermaps (GUI's Read Shader Maps is on by default), --script (Read Script Data)
 //     --props: FModel "Save Properties" JSON for every package, and follow references from it
 //              (particle systems -> materials/static meshes, materials -> parents/textures)
 //   fmcli <game> raw <glob> [-o dir]           (uasset/uexp/ubulk bytes as stored)
@@ -79,7 +80,7 @@ public static class Program
             if (a.StartsWith('-') && a.Length > 1)
             {
                 var key = a.TrimStart('-');
-                var isFlag = key is "v" or "no-json" or "props";
+                var isFlag = key is "v" or "no-json" or "props" or "no-shadermaps" or "script";
                 Opts[key] = isFlag || i + 1 >= argv.Length ? null : argv[++i];
             }
             else Args.Add(a);
@@ -104,6 +105,11 @@ public static class Program
 
         var provider = new DefaultFileProvider(dir, SearchOption.AllDirectories, true, new VersionContainer(version));
         if (Get("usmap") is { } usmap) provider.MappingsContainer = new FileUsmapTypeMappingsProvider(usmap);
+        // Same reader settings as the user's FModel GUI, so property JSON matches its "Save Properties" output.
+        provider.ReadShaderMaps = !Opts.ContainsKey("no-shadermaps");
+        provider.ReadScriptData = Opts.ContainsKey("script");
+        provider.ReadNaniteData = true;
+        PropertyUtil.SearchPropertyInTemplate = true;
 
         await OodleHelper.InitializeAsync();
         await ZlibHelper.InitializeAsync(Path.Combine(AppContext.BaseDirectory, ZlibHelper.DllName));
