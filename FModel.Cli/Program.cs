@@ -8,9 +8,11 @@ using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.MappingsProvider.Usmap;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Animation;
+using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.Sound;
 using CUE4Parse.UE4.Assets.Exports.Wwise;
 using CUE4Parse.UE4.Objects.Core.Misc;
+using CUE4Parse.UE4.Objects.Engine;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion;
 using CUE4Parse_Conversion.Options;
@@ -27,7 +29,9 @@ namespace FModel.Cli;
 //   fmcli <game> info
 //   fmcli <game> ls [glob] [--limit N]
 //   fmcli <game> json <glob> [-o dir]          (stdout when one asset and no -o)
-//   fmcli <game> export <glob> [-o dir] [--mesh gltf|psk|ueformat|usd] [--tex png|tga|jpeg|webp] [--no-json]
+//   fmcli <game> export <glob> [-o dir] [--mesh gltf|psk|ueformat|usd] [--tex png|tga|jpeg|webp] [--no-json] [--props]
+//     --props: FModel "Save Properties" JSON for every package, and follow references from it
+//              (particle systems -> materials/static meshes, materials -> parents/textures)
 //   fmcli <game> raw <glob> [-o dir]           (uasset/uexp/ubulk bytes as stored)
 // <game> is a key in games.json, or "custom" with --dir/--aes/--ver.
 public static class Program
@@ -75,7 +79,7 @@ public static class Program
             if (a.StartsWith('-') && a.Length > 1)
             {
                 var key = a.TrimStart('-');
-                var isFlag = key is "v" or "no-json" or "all";
+                var isFlag = key is "v" or "no-json" or "props";
                 Opts[key] = isFlag || i + 1 >= argv.Length ? null : argv[++i];
             }
             else Args.Add(a);
@@ -191,6 +195,23 @@ public static class Program
         return path;
     }
 
+    // Asset references as they appear in property JSON: "ObjectName": "Class'Name'", "ObjectPath": "/Game/Dir/Name.0"
+    private static readonly Regex RefRx = new("\"ObjectName\":\\s*\"(\\w+)'[^']*'\",\\s*\"ObjectPath\":\\s*\"([^\"]+)\"", RegexOptions.Compiled);
+
+    private static IEnumerable<GameFile> FollowedReferences(DefaultFileProvider provider, string json)
+    {
+        foreach (Match m in RefRx.Matches(json))
+        {
+            var cls = m.Groups[1].Value;
+            if (!(cls.Contains("Texture") || cls is "Material" or "MaterialInstanceConstant" or "StaticMesh")) continue;
+            var path = m.Groups[2].Value;
+            if (path.StartsWith("/Script/")) continue;
+            var dot = path.LastIndexOf('.');
+            if (dot > path.LastIndexOf('/')) path = path[..dot];
+            if (provider.TryGetGameFile(provider.FixPath(path), out var file)) yield return file;
+        }
+    }
+
     private static int Raw(DefaultFileProvider provider, string glob, string outDir)
     {
         var count = 0;
@@ -224,16 +245,20 @@ public static class Program
             _ => EMeshFormat.Gltf2
         };
         var tex = Enum.Parse<ETextureFormat>(Opts.GetValueOrDefault("tex") ?? "Png", true);
-        var options = new ExportOptions(meshFormat: mesh, textureFormat: tex);
+        // With --props, materials are written as property JSON (not CUE4Parse's material export) so they keep CachedExpressionData.
+        var props = Opts.ContainsKey("props");
+        var options = new ExportOptions(meshFormat: mesh, textureFormat: tex, exportMaterials: !props);
         // glTF can't hold animations in CUE4Parse, so those go out as psa instead.
-        var animOptions = mesh == EMeshFormat.Gltf2 ? new ExportOptions(meshFormat: EMeshFormat.ActorX, textureFormat: tex) : options;
+        var animOptions = mesh == EMeshFormat.Gltf2 ? new ExportOptions(meshFormat: EMeshFormat.ActorX, textureFormat: tex, exportMaterials: !props) : options;
         var writeJson = !Opts.ContainsKey("no-json");
 
         var session = new ExportSession { MaxDegreeOfParallelism = Environment.ProcessorCount };
         var animSession = new ExportSession { MaxDegreeOfParallelism = Environment.ProcessorCount };
-        int sounds = 0, jsons = 0, raws = 0, failed = 0;
+        int sounds = 0, jsons = 0, raws = 0, failed = 0, followed = 0;
 
-        foreach (var f in Match(provider, glob, false))
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<GameFile>(Match(provider, glob, false).Where(f => seen.Add(f.Path)));
+        while (queue.TryDequeue(out var f))
         {
             if (f.IsUePackagePayload) continue; // .uexp/.ubulk travel with their .uasset
             if (!f.IsUePackage)
@@ -246,7 +271,8 @@ public static class Program
             try
             {
                 var queued = false;
-                foreach (var export in provider.LoadPackage(f).GetExports())
+                var exports = provider.LoadPackage(f).GetExports().ToList();
+                foreach (var export in exports)
                 {
                     if (export is USoundWave or UAkMediaAssetData)
                     {
@@ -257,10 +283,20 @@ public static class Program
                         queued = true;
                         continue;
                     }
+                    if (props && export is UMaterialInterface) continue;
+                    if (export is UWorld && mesh != EMeshFormat.USD) continue; // CUE4Parse only writes maps as USD
                     try { (export is UAnimationAsset ? animSession : session).Add(export); queued = true; }
                     catch (NotSupportedException) { }
                 }
-                if (!queued && writeJson) { WriteJson(provider, f, outDir); jsons++; }
+                if (props || (!queued && writeJson))
+                {
+                    var json = JsonConvert.SerializeObject(exports, Formatting.Indented);
+                    WriteFile(Path.Combine(outDir, f.PathWithoutExtension + ".json"), System.Text.Encoding.UTF8.GetBytes(json));
+                    jsons++;
+                    if (props)
+                        foreach (var dep in FollowedReferences(provider, json))
+                            if (seen.Add(dep.Path)) { queue.Enqueue(dep); followed++; }
+                }
             }
             catch (Exception e)
             {
@@ -280,7 +316,7 @@ public static class Program
             foreach (var p in results.Where(r => r.Success).SelectMany(r => r.DiskFilePaths ?? []))
                 Console.WriteLine(p);
 
-        Console.Error.WriteLine($"exported {results.Count(r => r.Success)} assets, {sounds} sounds, {jsons} json, {raws} loose files -> {outDir} ({failed} failed)");
+        Console.Error.WriteLine($"exported {results.Count(r => r.Success)} assets, {sounds} sounds, {jsons} json, {raws} loose files, {followed} followed refs -> {outDir} ({failed} failed)");
         return failed == 0 ? 0 : 2;
     }
 }
