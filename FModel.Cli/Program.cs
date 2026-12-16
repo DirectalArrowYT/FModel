@@ -153,8 +153,12 @@ public static class Program
     private static IEnumerable<GameFile> Match(DefaultFileProvider provider, string glob, bool packagesOnly)
     {
         var rx = GlobToRegex(glob);
+        // Files.Values lists a path once per archive that carries it (vanilla plus every mod copy); keep only the
+        // copy the game loads (TryGetValue: highest read order wins), so exports don't write one path several times
         return provider.Files.Values
             .Where(f => (!packagesOnly || f.IsUePackage) && rx.IsMatch(f.Path))
+            .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(g => provider.Files.TryGetValue(g.Key, out var win) ? win : g.First())
             .OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase);
     }
 
