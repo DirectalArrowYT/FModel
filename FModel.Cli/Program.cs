@@ -4,6 +4,7 @@ using CUE4Parse;
 using CUE4Parse.Compression;
 using CUE4Parse.Encryption.Aes;
 using CUE4Parse.FileProvider;
+using CUE4Parse.UE4.VirtualFileSystem;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.MappingsProvider.Usmap;
 using CUE4Parse.UE4.Assets.Exports;
@@ -154,12 +155,24 @@ public static class Program
     {
         var rx = GlobToRegex(glob);
         // Files.Values lists a path once per archive that carries it (vanilla plus every mod copy); keep only the
-        // copy the game loads (TryGetValue: highest read order wins), so exports don't write one path several times
+        // copy the game loads, so exports don't write one path several times: highest read order (_N_P patch
+        // number), and on a tie the first archive by name (as the game mounts them; CUE4Parse's own lookup keeps
+        // the last one)
         return provider.Files.Values
             .Where(f => (!packagesOnly || f.IsUePackage) && rx.IsMatch(f.Path))
             .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
-            .Select(g => provider.Files.TryGetValue(g.Key, out var win) ? win : g.First())
+            .Select(Winner)
             .OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static GameFile Winner(IGrouping<string, GameFile> copies)
+    {
+        if (copies.Skip(1).Any() && copies.All(f => f is VfsEntry))
+            return copies.Cast<VfsEntry>()
+                .OrderByDescending(f => f.Vfs.ReadOrder)
+                .ThenBy(f => f.Vfs.Name, StringComparer.OrdinalIgnoreCase)
+                .First();
+        return copies.First();
     }
 
     private static int Info(DefaultFileProvider provider)
