@@ -8,7 +8,7 @@ result against the game's own subtitle lines from <sheet>.manifest.json. Each ro
   subtitle_text  that line's text
   match          similarity 0..1 between heard and subtitle_text
 
-Usage (venv with faster-whisper: /mnt/OneForAll/tools/whisper-venv):
+Usage (venv with faster-whisper: any venv):
   transcribe-voices.py <export dir>/VoPl39 [--model small.en] [--device cpu|cuda]
 """
 import argparse

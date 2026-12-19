@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Build the FModel GUI on Linux to run under Wine: cross-compile CUE4Parse-Natives.dll with zig,
 # then publish a self-contained win-x64 FModel next to it.
-#   linux/build-wine.sh [out dir]      (default: /mnt/OneForAll/FModel-wine)
+#   linux/build-wine.sh [out dir]      (default: ~/FModel-wine)
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-/mnt/OneForAll/FModel-wine}
-WORK=${TMPDIR:-/mnt/OneForAll/tmp}/fmodel-wine-build
-ZIG=${ZIG:-$(ls -d /mnt/OneForAll/tools/zig-*/ 2>/dev/null | head -1)zig}
-export TMPDIR=${TMPDIR:-/mnt/OneForAll/tmp}
+OUT=${1:-$HOME/FModel-wine}
+WORK=${TMPDIR:-/tmp}/fmodel-wine-build
+ZIG=${ZIG:-$(ls -d $HOME/tools/zig-*/ 2>/dev/null | head -1)zig}
+export TMPDIR=${TMPDIR:-/tmp}
 
 mkdir -p "$WORK/bin"
 for tool in cc c++; do

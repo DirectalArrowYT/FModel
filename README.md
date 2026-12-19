@@ -12,6 +12,19 @@ FModel is an archive explorer for [Unreal Engine](https://www.unrealengine.com/e
 
 FModel is actively maintained and developed by a dedicated community of contributors, and welcomes all new contributions and feedback.
 
+### About this fork:
+This fork adds a native-Linux, headless exporter (`fmcli`, in `FModel.Cli/`) and Wine helpers for the GUI (`linux/`).
+It is built on [CUE4Parse](https://github.com/FabianFG/CUE4Parse) and follows FModel's reader settings.
+
+- `fmcli <game> info|ls|json|export|raw|loc|audio ...`: see the usage comment at the top of `FModel.Cli/Program.cs`.
+- Copy `FModel.Cli/games.example.json` to `FModel.Cli/games.json` and fill in your own game folder, AES key and UE version. `games.json` is git-ignored, so keys stay local.
+- Build: `dotnet build FModel.Cli -c Release` (needs the .NET 10 SDK and `git submodule update --init`).
+- `linux/build-wine.sh` and `linux/fmodel-wine.sh` build and run the GUI under Wine.
+- `linux/ue-sequencer-camera.py` and `linux/transcribe-voices.py` post-process fmcli exports.
+- The CUE4Parse submodule is a fork with an ACL 1.x decoder, CRI cue enumeration and a Linux export-path fix.
+
+This fork has no affiliation with the FModel authors, and contains no game data or keys.
+
 ### Installation:
 For installation, follow the instructions from [here](https://github.com/4sval/FModel/wiki/Installing-FModel)
 

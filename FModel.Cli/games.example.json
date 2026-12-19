@@ -1,0 +1,9 @@
+{
+  "mygame": {
+    "name": "My Game",
+    "dir": "/path/to/SteamLibrary/steamapps/common/MyGame/MyGame/Content/Paks",
+    "aes": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "version": "GAME_UE5_4",
+    "usmap": null
+  }
+}

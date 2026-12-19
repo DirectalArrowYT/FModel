@@ -349,3 +349,6 @@ MigrationBackup/
 
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/
+
+# fmcli game list holds AES keys: keep it local
+FModel.Cli/games.json

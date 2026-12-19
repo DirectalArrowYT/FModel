@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="games.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="games.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('games.json')" />
   </ItemGroup>
 
 </Project>
